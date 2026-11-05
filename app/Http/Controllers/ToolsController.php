@@ -273,13 +273,31 @@ Prop3=19,2';
     {
         $ip = $request->input('ip', '');
         try {
-            $res = $this->getContent('http://ip-api.com/json/' . $ip);
+            // ip-api.com 在国内网络不可达，改用 api.ip.sb 并映射为原 ip-api 响应格式
+            $res = $this->getContent('https://api.ip.sb/geoip/' . $ip);
+            $data = json_decode((string) $res, true);
 
-            return response()->json(json_decode($res, true));
+            if (empty($data) || empty($data['ip'])) {
+                return response()->json(['status' => 'fail', 'msg' => '查询失败，请稍后重试']);
+            }
 
-        } catch (\Exception $e) {
-            $res['msg'] = '发生错误，请刷新页面重试';
-            //$res['msg'] = $e->getTrace();
+            return response()->json([
+                'status'      => 'success',
+                'country'     => $data['country'] ?? '',
+                'countryCode' => $data['country_code'] ?? '',
+                'regionName'  => $data['region'] ?? '',
+                'city'        => $data['city'] ?? '',
+                'isp'         => $data['isp'] ?? '',
+                'org'         => $data['organization'] ?? '',
+                'as'          => isset($data['asn']) ? ('AS' . $data['asn'] . (isset($data['asn_organization']) ? ' ' . $data['asn_organization'] : '')) : '',
+                'lat'         => $data['latitude'] ?? '',
+                'lon'         => $data['longitude'] ?? '',
+                'timezone'    => $data['timezone'] ?? '',
+                'query'       => $data['ip'],
+            ]);
+
+        } catch (\Throwable $e) {
+            return response()->json(['status' => 'fail', 'msg' => '发生错误，请刷新页面重试']);
         }
     }
 
