@@ -110,7 +110,8 @@ Prop3=19,2';
         $res['status'] = 0;
         $res['msg'] = '';
         try {
-            $snappy = new Image('/usr/bin/wkhtmltoimage');
+            $binary = file_exists('/usr/local/bin/wkhtmltoimage') ? '/usr/local/bin/wkhtmltoimage' : '/usr/bin/wkhtmltoimage';
+            $snappy = new Image($binary);
             $snappy->generate($url, $name, $opt);
             $res['status'] = 1;
             $res['msg'] = $this->my_url . '/' . $name;
