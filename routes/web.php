@@ -1,188 +1,105 @@
 <?php
-set_time_limit(0);
+
+use App\Http\Controllers\EncodeController;
+use App\Http\Controllers\FormatController;
+use App\Http\Controllers\IdCardController;
+use App\Http\Controllers\QrController;
+use App\Http\Controllers\ToolsController;
+use Illuminate\Support\Facades\Route;
+
 /*
 |--------------------------------------------------------------------------
 | Web Routes
 |--------------------------------------------------------------------------
-|
-| Here is where you can register web routes for your application. These
-| routes are loaded by the RouteServiceProvider within a group which
-| contains the "web" middleware group. Now create something great!
-|
 */
-//json
+
+// 首页
 Route::get('/', function () {
     return view('index');
 });
-Route::get('/json/poster', function () {
-    return view('json.poster');
-});
-Route::get('/json/parser', function () {
-    return view('json.parser');
-});
-Route::get('/json/format', function () {
-    return view('json.format');
-});
-Route::post('/poster', ['as' => 'sql', 'uses' => 'FormatController@poster']);
 
-//格式化
-Route::get('/format/js', function () {
-    return view('format.js');
-});
-Route::get('/format/css', function () {
-    return view('format.css');
-});
-Route::get('/format/xml', function () {
-    return view('format.xml');
-});
-Route::get('/format/sql', function () {
-    return view('format.sql');
-});
-Route::post('/sql', ['as' => 'sql', 'uses' => 'FormatController@sql']);
+// json
+Route::get('/json/poster', fn () => view('json.poster'));
+Route::get('/json/parser', fn () => view('json.parser'));
+Route::get('/json/format', fn () => view('json.format'));
+Route::post('/poster', [FormatController::class, 'poster'])->name('poster');
 
-//转换
-Route::get('/convert/time', function () {
-    return view('convert.time');
-});
-Route::get('/convert/url', function () {
-    return view('convert.url');
-});
+// 格式化
+Route::get('/format/js', fn () => view('format.js'));
+Route::get('/format/css', fn () => view('format.css'));
+Route::get('/format/xml', fn () => view('format.xml'));
+Route::get('/format/sql', fn () => view('format.sql'));
+Route::post('/sql', [FormatController::class, 'sql'])->name('sql');
 
-Route::get('/convert/markdown', function () {
-    return view('convert.markdown');
-});
-Route::get('/convert/n2a', function () {
-    return view('convert.n2a');
-});
-Route::get('/convert/hex', function () {
-    return view('convert.hex');
-});
-Route::get('/convert/rgb', function () {
-    return view('convert.rgb');
-});
-Route::get('/convert/togglecase', function () {
-    return view('convert.togglecase');
-});
-Route::get('/convert/cn_tw', function () {
-    return view('convert.cn_tw');
-});
+// 转换
+Route::get('/convert/time', fn () => view('convert.time'));
+Route::get('/convert/url', fn () => view('convert.url'));
+Route::get('/convert/markdown', fn () => view('convert.markdown'));
+Route::get('/convert/n2a', fn () => view('convert.n2a'));
+Route::get('/convert/hex', fn () => view('convert.hex'));
+Route::get('/convert/rgb', fn () => view('convert.rgb'));
+Route::get('/convert/togglecase', fn () => view('convert.togglecase'));
+Route::get('/convert/cn_tw', fn () => view('convert.cn_tw'));
 
-//加密
-Route::get('/encrypt/md5', function () {
-    return view('encrypt.md5');
-});
-Route::get('/encrypt/base64', function () {
-    return view('encrypt.base64');
-});
-Route::get('/encrypt/openssl_encode', function () {
-    return view('encrypt.openssl_encode', ['mode' => openssl_get_cipher_methods(), 'key' => md5(env('APP_URL')), 'iv' => substr(md5(env('APP_URL')), 0, 16)]);
-});
-Route::get('/encrypt/openssl_decode', function () {
-    return view('encrypt.openssl_decode', ['mode' => openssl_get_cipher_methods(), 'key' => md5(env('APP_URL')), 'iv' => substr(md5(env('APP_URL')), 0, 16)]);
-});
-Route::get('/encrypt/hash', function () {
-    return view('encrypt.hash');
-});
+// 加密
+Route::get('/encrypt/md5', fn () => view('encrypt.md5'));
+Route::get('/encrypt/base64', fn () => view('encrypt.base64'));
+Route::get('/encrypt/openssl_encode', fn () => view('encrypt.openssl_encode', [
+    'mode' => openssl_get_cipher_methods(),
+    'key' => md5(env('APP_URL')),
+    'iv' => substr(md5(env('APP_URL')), 0, 16),
+]));
+Route::get('/encrypt/openssl_decode', fn () => view('encrypt.openssl_decode', [
+    'mode' => openssl_get_cipher_methods(),
+    'key' => md5(env('APP_URL')),
+    'iv' => substr(md5(env('APP_URL')), 0, 16),
+]));
+Route::get('/encrypt/hash', fn () => view('encrypt.hash'));
 
-Route::any('/openssl_encode', ['as' => 'openssl_encode', 'uses' => 'EncodeController@openssl_encode']);
-Route::post('/openssl_decode', ['as' => 'openssl_decode', 'uses' => 'EncodeController@openssl_decode']);
-Route::post('/hash', ['as' => 'hash', 'uses' => 'EncodeController@hash']);
+Route::any('/openssl_encode', [EncodeController::class, 'openssl_encode'])->name('openssl_encode');
+Route::post('/openssl_decode', [EncodeController::class, 'openssl_decode'])->name('openssl_decode');
+Route::post('/hash', [EncodeController::class, 'hash'])->name('hash');
 
+// 表格
+Route::get('/tables/rgb', fn () => view('tables.rgb'));
+Route::get('/tables/httpstatus', fn () => view('tables.httpstatus'));
+Route::get('/tables/httpheader', fn () => view('tables.httpheader'));
+Route::get('/tables/httpmethod', fn () => view('tables.httpmethod'));
+Route::get('/tables/androidmanifest', fn () => view('tables.androidmanifest'));
+Route::get('/tables/geo', fn () => view('tables.geo'));
 
+// tools
+Route::get('/tools/wordcount', fn () => view('tools.wordcount'));
+Route::get('/tools/regex', fn () => view('tools.regex'));
+Route::get('/tools/qr', fn () => view('tools.qr'));
+Route::get('/qr', [QrController::class, 'generate'])->name('qr');
+Route::get('/tools/uuid', fn () => view('tools.uuid'));
+Route::get('/uuid', [EncodeController::class, 'uuid'])->name('uuid');
+Route::get('/tools/shortcut', fn () => view('tools.shortcut'));
+Route::get('/tools/screenshot', fn () => view('tools.screenshot'));
+Route::get('/tools/downpage', fn () => view('tools.downpage'));
+Route::get('/tools/g', fn () => view('tools.g'));
+Route::get('/tools/ip', fn () => view('tools.ip'));
+Route::get('/tools/diff', fn () => view('tools.diff'));
+Route::get('/tools/verify', fn () => view('tools.verify'));
 
-//表格
-Route::get('/tables/pag', function () {
-    return view('tables.pag');
-});
-Route::get('/tables/rgb', function () {
-    return view('tables.rgb');
-});
-Route::get('/tables/httpstatus', function () {
-    return view('tables.httpstatus');
-});
-Route::get('/tables/httpheader', function () {
-    return view('tables.httpheader');
-});
-Route::get('/tables/httpmethod', function () {
-    return view('tables.httpmethod');
-});
-Route::get('/tables/androidmanifest', function () {
-    return view('tables.androidmanifest');
-});
-Route::get('/tables/geo', function () {
-    return view('tables.geo');
-});
+// 校验工具
+Route::get('/verify/idCard', fn () => view('verify.idCard'));
+Route::post('/getIdCardInfo', [IdCardController::class, 'getInfo'])->name('getIdCardInfo');
 
-//tools
-Route::get('/tools/wordcount', function () {
-    return view('tools.wordcount');
-});
-Route::get('/tools/regex', function () {
-    return view('tools.regex');
-});
-Route::get('/tools/qr', function () {
-    return view('tools.qr');
-});
-Route::get('/qr', ['as' => 'qr', 'uses' => 'QrController@generate']);
-Route::get('/tools/uuid', function () {
-    return view('tools.uuid');
-});
-Route::get('/uuid', ['as' => 'uuid', 'uses' => 'EncodeController@uuid']);
-Route::get('/tools/shortcut', function () {
-    return view('tools.shortcut');
-});
-Route::get('/tools/screenshot', function () {
-    return view('tools.screenshot');
-});
-Route::get('/tools/downpage', function () {
-    return view('tools.downpage');
-});
-Route::get('/tools/g', function () {
-    return view('tools/g');
-});
-Route::get('/tools/ip', function () {
-    return view('tools/ip');
-});
-Route::get('/tools/diff', function () {
-    return view('tools/diff');
-});
-Route::get('/tools/verify', function () {
-    return view('tools/verify');
-});
+Route::post('/screen_shot', [ToolsController::class, 'screen_shot'])->name('screen_shot');
+Route::post('/shortcut', [ToolsController::class, 'shortcut'])->name('shortcut');
+Route::post('/down_page', [ToolsController::class, 'down_page'])->name('down_page');
+Route::post('/ip', [ToolsController::class, 'getLocation'])->name('ip');
+Route::post('/verify', [ToolsController::class, 'verify'])->name('verify');
+Route::post('/verifyQQ', [ToolsController::class, 'verifyQQ'])->name('verifyQQ');
+Route::post('/verifyVaptcha', [ToolsController::class, 'verifyVaptcha'])->name('verifyVaptcha');
+Route::get('/verifyGeetest', [ToolsController::class, 'verifyGeetest'])->name('verifyGeetest');
+Route::post('/validateGeetest', [ToolsController::class, 'validateGeetest'])->name('validateGeetest');
 
-//校验工具
-Route::get('/verify/idCard', function () {
-    return view('verify/idCard');
-});
-Route::post('/getIdCardInfo', ['as' => 'getIdCardInfo', 'uses' => 'IdCardController@getInfo']);
+// common sense
+Route::get('/cs/for_short', fn () => view('common_sense.for_short'));
 
-
-Route::post('/screen_shot', ['as' => 'screen_shot', 'uses' => 'ToolsController@screen_shot']);
-Route::post('/shortcut', ['as' => 'shortcut', 'uses' => 'ToolsController@shortcut']);
-Route::post('/down_page', ['as' => 'down_page', 'uses' => 'ToolsController@down_page']);
-Route::post('/ip', ['as' => 'ip', 'uses' => 'ToolsController@getLocation']);
-Route::post('/verify', ['as' => 'verify', 'uses' => 'ToolsController@verify']);
-Route::post('/verifyQQ', ['as' => 'verifyQQ', 'uses' => 'ToolsController@verifyQQ']);
-Route::post('/verifyVaptcha', ['as' => 'verifyVaptcha', 'uses' => 'ToolsController@verifyVaptcha']);
-
-Route::get('/verifyGeetest', ['as' => 'verifyGeetest', 'uses' => 'ToolsController@verifyGeetest']);
-Route::post('/validateGeetest', ['as' => 'validateGeetest', 'uses' => 'ToolsController@validateGeetest']);
-
-
-//common sense
-Route::get('/cs/for_short', function () {
-    return view('common_sense/for_short');
-});
-
-
-//fm
-Route::get('/page/fm', function () {
-    return view('page.fm');
-});
-
-//miner
-Route::get('/page/miner', function () {
-    return view('page.miner');
-});
-
-
+// fm / miner
+Route::get('/page/fm', fn () => view('page.fm'));
+Route::get('/page/miner', fn () => view('page.miner'));

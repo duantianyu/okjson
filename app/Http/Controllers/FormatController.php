@@ -10,8 +10,8 @@ namespace App\Http\Controllers;
 
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use SqlFormatter;
-use Curl\Curl;
 
 class FormatController extends Controller
 {
@@ -31,46 +31,56 @@ class FormatController extends Controller
 
     public function poster(Request $request){
         $url = $request->input('url', '');
-        $method = $request->input('method', '');
+        $method = strtolower($request->input('method', ''));
         $parameter = $request->input('parameter', '');
         $cookie = $request->input('cookie', '');
         $header = $request->input('header', '');
 
-        if(!in_array(strtolower($method), ['post', 'get'])){
+        if(!in_array($method, ['post', 'get'])){
             return '请选择请求方式';
         }
 
-        $curl = new Curl();
-
-        if($cookie){
-            $curl->cookie = $cookie;
-        }
-
-        $curl->headers = [];
+        $headers = [];
         if($header){
-            $headers = [];
             json_decode($header, true);
             if(json_last_error() == JSON_ERROR_NONE){
-                $headers = json_decode($header, true);
+                $headers = json_decode($header, true) ?: [];
             }else{
                 parse_str(urldecode($header), $headers);
             }
-            $curl->headers = $headers;
         }
 
+        if($cookie){
+            $headers['Cookie'] = $cookie;
+        }
+
+        $isJson = false;
         if($parameter){
             json_decode($parameter, true);
             if(json_last_error() == JSON_ERROR_NONE){
-                $curl->headers = array_merge(['Content-Type' => 'application/json;charset=utf-8'], $curl->headers);
+                $isJson = true;
             }else{
                 $parameter = urldecode($parameter);
             }
-
-            $res = $curl->request($method, $url, $parameter);
-        }else{
-            $res = $curl->request($method, $url);
         }
-        return $res;
+
+        try {
+            $client = Http::withHeaders($headers)->timeout(30);
+
+            if($method === 'get'){
+                if($parameter){
+                    $url .= (str_contains($url, '?') ? '&' : '?') . ltrim($parameter, '?&');
+                }
+                return $client->get($url)->body();
+            }
+
+            return $client
+                ->withBody((string) $parameter, $isJson ? 'application/json;charset=utf-8' : 'application/x-www-form-urlencoded')
+                ->post($url)
+                ->body();
+        } catch (\Throwable $e) {
+            return '请求失败：' . $e->getMessage();
+        }
 
     }
 }

@@ -10,7 +10,7 @@ namespace App\Http\Controllers;
 
 
 use Illuminate\Http\Request;
-use Snoopy\Snoopy;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Knp\Snappy\Image;
 use ZipArchive;
@@ -27,6 +27,7 @@ class ToolsController extends Controller
     public $vaptcha_url = 'http://api.vaptcha.com/v2/validate';//vaptcha验证
     public $img_path = 'uploads/images/';
     public $base_web_path = 'uploads/web/';
+    public $web_path;
     public $web_name;
     public $attr = [
         'images' => ['tag' => 'img', 'attr' => 'src'],
@@ -88,7 +89,11 @@ Prop3=19,2';
     function screen_shot(Request $request)
     {
         $url = $request->input('url', $this->my_url);
-        $options = $request->input('options', $this->my_url);
+        $options = (array) $request->input('options', []);
+
+        if (!isset($options['ext'], $options['resolution'])) {
+            return response()->json(['status' => 0, 'msg' => '参数不完整，请选择分辨率和格式']);
+        }
 
         $opt = [
             'format' => $options['ext'],
@@ -101,7 +106,7 @@ Prop3=19,2';
             unset($opt['height']);
         }
 
-        $name = $this->img_path . Str::quickRandom(5) . '.' . $options['ext'];
+        $name = $this->img_path . Str::random(5) . '.' . $options['ext'];
         $res['status'] = 0;
         $res['msg'] = '';
         try {
@@ -123,14 +128,21 @@ Prop3=19,2';
         set_time_limit(600);
         $url = $request->input('url');
         $url = rtrim($url, '/');
-        $this->web_name = Str::quickRandom(8);
+        $this->web_name = Str::random(8);
 
         $res['status'] = 0;
         $res['msg'] = '';
         try {
-            $snoopy = new Snoopy();
-            $snoopy->fetch($url);
-            $html_res = $snoopy->results;
+            $snoopy = Http::withHeaders([
+                'User-Agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+                'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            ])->timeout(60);
+
+            try {
+                $html_res = $snoopy->get($url)->body();
+            } catch (\Throwable $e) {
+                return response()->json(['status' => 0, 'msg' => 'Sorry! 无法抓取该网页']);
+            }
 
             $encode = mb_detect_encoding($html_res, ["ASCII", "GB2312", "GBK", "UTF-8", "BIG5"]);
             if ($encode != 'utf8') {

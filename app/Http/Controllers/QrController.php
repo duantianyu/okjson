@@ -15,7 +15,8 @@ use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class QrController extends Controller
 {
-    protected $format = 'png';
+    // 说明：simple-qrcode 4.x 生成 png 需要 imagick 扩展，本机未安装，改用 svg（浏览器 <img> 同样可直接显示）
+    protected $format = 'svg';
 
 
     function generate(Request $request){
@@ -31,7 +32,7 @@ class QrController extends Controller
             $img = QrCode::format($this->format)->size($size * 40)->margin($outerFrame)->errorCorrection($error)->generate($data);
             $path = 'uploads/qr/' . date('Y/m/');
             ToolsController::createDir($path);
-            $res['msg'] = $path . date('dHi') . Str::quickRandom(5) . '.'.  $this->format;
+            $res['msg'] = $path . date('dHi') . Str::random(5) . '.'.  $this->format;
             file_put_contents($res['msg'], $img);
             $res['status'] = 1;
         }catch (\Exception $e){
