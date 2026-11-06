@@ -96,7 +96,7 @@
         <a href="/tools/shortcut">网址快捷方式</a>
         <a href="/tools/screenshot">网页截图</a>
         <a href="/tools/downpage">网页模版下载</a>
-        <a href="/tools/g">Google搜索</a>
+        <a href="/tools/g">必应搜索</a>
         <a href="/tools/ip">IP查询</a>
         <a href="/tools/diff">文本对比</a>
     </div>

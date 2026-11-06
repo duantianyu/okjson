@@ -115,7 +115,7 @@
                         <li><a href="/tools/shortcut" target="_self">网址快捷方式</a></li>
                         <li><a href="/tools/screenshot" target="_self">网页截图</a></li>
                         <li><a href="/tools/downpage" target="_self">网页模版下载</a></li>
-                        <li><a href="/tools/g" target="_self">Google搜索</a></li>
+                        <li><a href="/tools/g" target="_self">必应搜索</a></li>
                         <li><a href="/tools/ip" target="_self">IP查询</a></li>
                         <li><a href="/tools/diff" target="_self">文本对比</a></li>
                     </ul>
