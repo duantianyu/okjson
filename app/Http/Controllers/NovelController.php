@@ -1,0 +1,335 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
+use Symfony\Component\HttpFoundation\HeaderUtils;
+
+/**
+ * 小说下载：输入书名 → 后台进程跑抓取任务 → 前端轮询进度 → 下载 txt。
+ */
+class NovelController extends Controller
+{
+    /** job id 固定 16 位十六进制，避免路径穿越 */
+    private const JOB_PATTERN = '/^[a-f0-9]{16}$/';
+
+    /** 任务目录保留时长（秒） */
+    private const JOB_TTL = 86400;
+
+    /** 没有进度更新的最长容忍时间（秒），超过视为进程已中断 */
+    private const STALE_SECONDS = 600;
+
+    /**
+     * 启动一个抓取任务（同一个 IP 同时只跑一个）
+     */
+    public function search(Request $request)
+    {
+        $name = $this->cleanName((string) $request->input('name', ''));
+
+        if ($name === '' || mb_strlen($name) > 60) {
+            return response()->json(['status' => 'fail', 'msg' => '请输入 1-60 个字的小说名称'], 422);
+        }
+
+        $lockKey = 'novel:job:' . sha1((string) $request->ip());
+        $running = Cache::get($lockKey);
+
+        if (is_string($running) && preg_match(self::JOB_PATTERN, $running) && $this->isRunning($running)) {
+            return response()->json([
+                'status'  => 'ok',
+                'job'     => $running,
+                'name'    => $this->readStatus($running)['name'] ?? '',
+                'resumed' => true,
+            ]);
+        }
+
+        $this->cleanup();
+
+        $job = bin2hex(random_bytes(8));
+        $dir = $this->jobDir($job);
+
+        File::ensureDirectoryExists($dir);
+
+        $out = $dir . '/' . $name . '.txt';
+        $log = $dir . '/progress.log';
+
+        File::put($log, '');
+        $this->writeStatus($job, ['status' => 'pending', 'name' => $name, 'started_at' => time()]);
+
+        $command = implode(' ', [
+            escapeshellarg($this->phpBinary()),
+            escapeshellarg(base_path('scripts/novel-fetch.php')),
+            '--name=' . escapeshellarg($name),
+            '--out=' . escapeshellarg($out),
+            '--dir=' . escapeshellarg($dir),
+            '--start=' . (int) $request->input('start', 0),
+            '--end=' . (int) $request->input('end', 0),
+        ]);
+
+        if (!$this->launch($command, $log)) {
+            $this->writeStatus($job, ['status' => 'failed', 'name' => $name, 'message' => '服务器无法启动后台任务（exec/proc_open 被禁用）']);
+
+            return response()->json(['status' => 'fail', 'msg' => '服务器无法启动后台任务，请联系管理员'], 500);
+        }
+
+        Cache::put($lockKey, $job, 3600);
+
+        return response()->json(['status' => 'ok', 'job' => $job, 'name' => $name]);
+    }
+
+    /**
+     * 轮询进度：返回 offset 之后新增的日志行 + 任务状态
+     */
+    public function progress(Request $request)
+    {
+        $job = (string) $request->query('job', '');
+
+        if (!$this->validJob($job)) {
+            return response()->json(['status' => 'fail', 'msg' => '任务不存在或已过期'], 404);
+        }
+
+        $status = $this->readStatus($job);
+        $offset = max(0, (int) $request->query('offset', 0));
+        $log = $this->jobDir($job) . '/progress.log';
+
+        $lines = [];
+
+        if (is_file($log)) {
+            $all = file($log, FILE_IGNORE_NEW_LINES) ?: [];
+            $lines = array_slice($all, $offset);
+            $offset = count($all);
+        }
+
+        // 状态是 running 但日志长时间没更新：进程多半被杀了
+        if (($status['status'] ?? '') === 'running' && $this->isStale($job)) {
+            $status = [
+                'status'  => 'failed',
+                'name'    => $status['name'] ?? '',
+                'message' => '任务超时或已中断，请重新搜索',
+            ];
+
+            $this->writeStatus($job, $status);
+        }
+
+        [$done, $total] = $this->parseProgress($lines, $status);
+
+        $payload = [
+            'status' => $status['status'] ?? 'running',
+            'name'   => $status['name'] ?? '',
+            'site'   => $status['site'] ?? '',
+            'lines'  => $lines,
+            'offset' => $offset,
+            'done'   => $done,
+            'total'  => $total,
+            'size'   => $status['size'] ?? 0,
+        ];
+
+        if ($payload['status'] === 'done') {
+            $payload['download'] = route('novel.download', ['job' => $job]);
+            $payload['filename'] = ($status['name'] ?? 'novel') . '.txt';
+        } elseif ($payload['status'] === 'failed') {
+            $payload['msg'] = $status['message'] ?? '下载失败';
+        }
+
+        return response()->json($payload);
+    }
+
+    /**
+     * 下载生成的 txt
+     */
+    public function download(string $job)
+    {
+        if (!$this->validJob($job)) {
+            abort(404);
+        }
+
+        $status = $this->readStatus($job);
+
+        if (($status['status'] ?? '') !== 'done' || empty($status['file'])) {
+            abort(404);
+        }
+
+        $dir = realpath($this->jobDir($job));
+        $file = realpath((string) $status['file']);
+
+        // 只允许下载任务目录内的文件
+        if ($dir === false || $file === false || !str_starts_with($file, $dir . DIRECTORY_SEPARATOR) || !is_file($file)) {
+            abort(404);
+        }
+
+        $filename = ($status['name'] ?? 'novel') . '.txt';
+
+        $response = response()->download($file, $filename, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+        ]);
+
+        // 中文文件名：老客户端用 ASCII 兜底名，现代浏览器用 filename*
+        $response->headers->set('Content-Disposition', HeaderUtils::makeDisposition(
+            HeaderUtils::DISPOSITION_ATTACHMENT,
+            $filename,
+            'novel-' . $job . '.txt'
+        ));
+
+        return $response;
+    }
+
+    /**
+     * 书名清洗：去掉路径分隔符、控制字符和文件系统非法字符
+     */
+    private function cleanName(string $name): string
+    {
+        $name = preg_replace('/[\x00-\x1F\x7F]/u', '', $name) ?? '';
+        $name = preg_replace('/[\\\\\/:*?"<>|]/u', '', $name) ?? '';
+        $name = preg_replace('/\s+/u', ' ', $name) ?? '';
+
+        return trim($name);
+    }
+
+    private function jobDir(string $job): string
+    {
+        return storage_path('app/novel/' . $job);
+    }
+
+    private function validJob(string $job): bool
+    {
+        return (bool) preg_match(self::JOB_PATTERN, $job) && is_dir($this->jobDir($job));
+    }
+
+    private function readStatus(string $job): array
+    {
+        $file = $this->jobDir($job) . '/status.json';
+
+        if (!is_file($file)) {
+            return [];
+        }
+
+        $data = json_decode((string) file_get_contents($file), true);
+
+        return is_array($data) ? $data : [];
+    }
+
+    private function writeStatus(string $job, array $payload): void
+    {
+        File::put(
+            $this->jobDir($job) . '/status.json',
+            (string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+        );
+    }
+
+    private function isRunning(string $job): bool
+    {
+        return ($this->readStatus($job)['status'] ?? '') === 'running' && !$this->isStale($job);
+    }
+
+    private function isStale(string $job): bool
+    {
+        $dir = $this->jobDir($job);
+        $times = [];
+
+        foreach (['status.json', 'progress.log'] as $file) {
+            clearstatcache(true, $dir . '/' . $file);
+
+            if (is_file($dir . '/' . $file)) {
+                $times[] = (int) filemtime($dir . '/' . $file);
+            }
+        }
+
+        if ($times === []) {
+            return true;
+        }
+
+        return time() - max($times) > self::STALE_SECONDS;
+    }
+
+    /**
+     * 从「12/1385 ok」这类进度行里取最新章节数
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function parseProgress(array $lines, array $status): array
+    {
+        $done = 0;
+        $total = (int) ($status['total'] ?? 0);
+
+        foreach ($lines as $line) {
+            if (preg_match('/(\d+)\s*\/\s*(\d+)\s*ok/i', (string) $line, $m)) {
+                $done = (int) $m[1];
+                $total = (int) $m[2];
+            }
+        }
+
+        return [$done, $total];
+    }
+
+    /**
+     * 后台启动抓取进程，不等待抓取结束
+     *
+     * 注意：不能用 exec()——它会等 shell 和后台子进程全部结束，请求会挂住十几分钟。
+     * proc_open + 文件描述符只等外层 shell 退出（命令已 & 到后台），立刻返回。
+     */
+    private function launch(string $command, string $log): bool
+    {
+        $full = 'cd ' . escapeshellarg(base_path()) . ' && nohup ' . $command
+            . ' >> ' . escapeshellarg($log) . ' 2>&1 < /dev/null &';
+
+        if (function_exists('proc_open')) {
+            $process = @proc_open(
+                $full,
+                [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']],
+                $pipes
+            );
+
+            if (is_resource($process)) {
+                proc_close($process);
+
+                return true;
+            }
+        }
+
+        if (function_exists('exec')) {
+            @exec($full);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private function phpBinary(): string
+    {
+        $configured = trim((string) config('novel.php_binary', ''));
+
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        if (in_array(PHP_SAPI, ['cli', 'cli-server'], true)) {
+            return PHP_BINARY;
+        }
+
+        $candidate = PHP_BINDIR . '/php';
+
+        return is_file($candidate) ? $candidate : 'php';
+    }
+
+    /**
+     * 清理过期任务目录
+     */
+    private function cleanup(): void
+    {
+        $root = storage_path('app/novel');
+
+        if (!is_dir($root)) {
+            return;
+        }
+
+        foreach (File::directories($root) as $dir) {
+            if (time() - (int) filemtime($dir) < self::JOB_TTL) {
+                continue;
+            }
+
+            File::deleteDirectory($dir);
+        }
+    }
+}

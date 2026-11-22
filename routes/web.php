@@ -3,6 +3,7 @@
 use App\Http\Controllers\EncodeController;
 use App\Http\Controllers\FormatController;
 use App\Http\Controllers\IdCardController;
+use App\Http\Controllers\NovelController;
 use App\Http\Controllers\QrController;
 use App\Http\Controllers\ToolsController;
 use Illuminate\Support\Facades\Route;
@@ -80,6 +81,7 @@ Route::get('/tools/screenshot', fn () => view('tools.screenshot'));
 Route::get('/tools/downpage', fn () => view('tools.downpage'));
 Route::get('/tools/g', fn () => view('tools.g'));
 Route::get('/tools/ip', fn () => view('tools.ip'));
+Route::get('/tools/novel', fn () => view('tools.novel'));
 Route::get('/tools/diff', fn () => view('tools.diff'));
 Route::get('/tools/verify', fn () => view('tools.verify'));
 
@@ -91,6 +93,9 @@ Route::post('/screen_shot', [ToolsController::class, 'screen_shot'])->name('scre
 Route::post('/shortcut', [ToolsController::class, 'shortcut'])->name('shortcut');
 Route::post('/down_page', [ToolsController::class, 'down_page'])->name('down_page');
 Route::post('/ip', [ToolsController::class, 'getLocation'])->name('ip');
+Route::post('/novel/search', [NovelController::class, 'search'])->name('novel.search');
+Route::get('/novel/progress', [NovelController::class, 'progress'])->name('novel.progress');
+Route::get('/novel/download/{job}', [NovelController::class, 'download'])->name('novel.download');
 Route::post('/verify', [ToolsController::class, 'verify'])->name('verify');
 Route::post('/verifyQQ', [ToolsController::class, 'verifyQQ'])->name('verifyQQ');
 Route::post('/verifyVaptcha', [ToolsController::class, 'verifyVaptcha'])->name('verifyVaptcha');

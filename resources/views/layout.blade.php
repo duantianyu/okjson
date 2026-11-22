@@ -117,6 +117,7 @@
                         <li><a href="/tools/downpage" target="_self">网页模版下载</a></li>
                         <li><a href="/tools/g" target="_self">必应搜索</a></li>
                         <li><a href="/tools/ip" target="_self">IP查询</a></li>
+                        <li><a href="/tools/novel" target="_self">小说</a></li>
                         <li><a href="/tools/diff" target="_self">文本对比</a></li>
                     </ul>
                 </li>
