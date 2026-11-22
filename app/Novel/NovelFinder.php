@@ -29,11 +29,12 @@ final class NovelFinder
 
     /** 排除非小说站（百科/词典/问答/视频/正版付费站等） */
     private const BLOCKED_HOSTS = [
-        'baike.baidu.com', 'baike.so.com', 'zhihu.com', 'zhuanlan.zhihu.com', 'douban.com',
+        'readnovel.com', 'yousuu.com', 'baike.baidu.com', 'baike.so.com', 'zhihu.com', 'zhuanlan.zhihu.com', 'douban.com',
         'zdic.net', 'hanyuguoxue.com', 'gushici.net', 'chagushici.com', 'hanzipi.com', 'hgcha.com',
         'wenku.baidu.com', 'tieba.baidu.com', 'zhidao.baidu.com', 'weibo.com', 'weixin.qq.com',
         'v.qq.com', 'bilibili.com', 'iqiyi.com', 'youku.com', 'douyu.com',
         'qidian.com', 'zongheng.com', '17k.com', 'jjwxc.net', 'ciweimao.com',
+        'book.qq.com', 'chuangshi.qq.com', 'xs8.cn',
         'github.com', 'stackoverflow.com', 'csdn.net', 'jianshu.com', 'segmentfault.com',
         'baidu.com/link', 'sogou.com/link', 'so.com/link',
     ];
@@ -46,7 +47,7 @@ final class NovelFinder
     /** 域名里出现这些特征的是典型免费小说站，额外加分 */
     private const PREFERRED_HOSTS = [
         'biquge', 'biqiuge', 'bqg', 'xbiquge', 'iqiqw', '69shu', 'shuquge', 'booktxt',
-        'quanben', 'readnovel', 'xinwanben', 'beiquge', 'ddxsku', 'piaotia', 'kakwen',
+        'quanben', 'xinwanben', 'beiquge', 'ddxsku', 'piaotia', 'kakwen',
         'bibiweige', 'bibiw', 'txtnovel', 'xbiquwx', 'wxsu', 'viviyiw', 'sqsxs',
     ];
 
@@ -78,17 +79,22 @@ final class NovelFinder
         $seenUrls = [];
 
         foreach (self::$providers as $provider) {
-            foreach (self::QUERY_TEMPLATES as $template) {
+            foreach (self::QUERY_TEMPLATES as $index => $template) {
                 $query = str_replace('{name}', '"' . $bookName . '"', $template);
                 $providerUrl = str_replace('{q}', rawurlencode($query), $provider['url']);
+
+                echo '搜索源 ' . $provider['name'] . '（第 ' . ($index + 1) . '/' . count(self::QUERY_TEMPLATES) . ' 组关键词）…';
+                flush();
 
                 try {
                     $results = self::collectResults($providerUrl, $provider['result']);
                 } catch (RuntimeException $e) {
-                    fwrite(STDERR, "搜索源 {$provider['name']} 不可用：{$e->getMessage()}" . PHP_EOL);
+                    echo ' 不可用：' . $e->getMessage() . PHP_EOL;
 
                     break; // 该搜索源整体不可用，换下一个源
                 }
+
+                echo ' 拿到 ' . count($results) . ' 条结果' . PHP_EOL;
 
                 foreach ($results as $item) {
                     if (isset($seenUrls[$item['url']])) {
@@ -105,22 +111,41 @@ final class NovelFinder
             }
         }
 
-        // 搜索引擎跳转链接有时效性，先立刻批量解析出真实落地 URL
-        foreach ($candidates as &$candidate) {
+        // 搜索引擎跳转链接有时效性，需要立刻解析出真实落地 URL；但每条都要真下载一次
+        // 页面，几十条全解析会把"搜索"阶段拖到几分钟。先按标题粗排，只解析最有希望的一批。
+        usort($candidates, static fn (array $a, array $b) => self::titleScore($b['title'], $bookName)
+            <=> self::titleScore($a['title'], $bookName));
+
+        $shortlist = array_slice($candidates, 0, max(12, self::$maxCandidates * 3));
+        $total = count($shortlist);
+
+        echo '解析候选站点（' . $total . ' 个）…' . PHP_EOL;
+
+        $originalTimeout = Http::$timeout;
+        Http::$timeout = 8;   // 跳转解析只是探路，别在慢站点上耗 20 秒
+
+        foreach ($shortlist as $index => &$candidate) {
             try {
                 $candidate['url'] = Http::effectiveUrl($candidate['url']);
             } catch (\Throwable) {
                 // 解析失败保留原 URL，探测阶段会处理
             }
+
+            if (($index + 1) % 5 === 0 || $index + 1 === $total) {
+                echo '  已解析 ' . ($index + 1) . '/' . $total . PHP_EOL;
+                flush();
+            }
         }
 
         unset($candidate);
+
+        Http::$timeout = $originalTimeout;
 
         // 去重（不同跳转链接可能落同一站点）
         $unique = [];
         $seenHosts = [];
 
-        foreach ($candidates as $candidate) {
+        foreach ($shortlist as $candidate) {
             $host = parse_url($candidate['url'], PHP_URL_HOST) ?? '';
             $key = $host . parse_url($candidate['url'], PHP_URL_PATH ?? '');
 
@@ -155,55 +180,143 @@ final class NovelFinder
     }
 
     /**
+     * 只看标题的粗排分数（不含域名判断，跳转链接解析前用）。
+     */
+    private static function titleScore(string $title, string $bookName): int
+    {
+        $score = 1;
+
+        foreach (self::BLOCKED_TITLE_WORDS as $word) {
+            if (str_contains($title, $word)) {
+                return 0;
+            }
+        }
+
+        foreach (self::TITLE_HINTS as $hint) {
+            if (str_contains($title, $hint)) {
+                $score++;
+            }
+        }
+
+        if ($bookName !== '' && str_contains($title, $bookName)) {
+            $score += 2;
+        }
+
+        return $score;
+    }
+
+    /**
      * 逐个探测候选站点，返回第一个能识别出完整目录的。
      *
      * @return array{url: string, chapters: array}|null
      */
-    public static function probe(string $bookName, int $maxCandidates = 6): ?array
+    public static function probe(string $bookName, int $maxCandidates = 10): ?array
     {
         $tried = 0;
+        $hosts = [];
 
         foreach (self::search($bookName) as $candidate) {
             if ($tried >= $maxCandidates) {
                 break;
             }
 
+            $host = parse_url($candidate['url'], PHP_URL_HOST) ?? '';
+
+            // 同一站点试一次就够：搜索结果经常给同一本书的好几个章节页
+            if ($host !== '' && isset($hosts[$host])) {
+                continue;
+            }
+
+            $hosts[$host] = true;
             $tried++;
 
             echo "探测 [{$candidate['provider']}] {$candidate['url']} ({$candidate['title']})" . PHP_EOL;
 
-            try {
-                $auto = new AutoNovel($candidate['url']);
-                $found = $auto->findByUrl($candidate['url']);
-            } catch (\Throwable $e) {
-                fwrite(STDERR, "  不可用：{$e->getMessage()}" . PHP_EOL);
+            $auto = null;
+            $found = null;
 
-                continue;
-            }
-
-            if ($found !== null) {
-                // 目录能识别不代表正文能读（JS 渲染站点目录是静态的、正文是动态的），先验证
-                echo '  目录共 ' . count($found['chapters']) . ' 章，验证正文可读性...' . PHP_EOL;
-
-                if (!$auto->canReadChapters($found['chapters'])) {
-                    echo '  正文无法识别（可能是 JS 渲染站点），换下一个' . PHP_EOL;
+            foreach (self::catalogCandidates($candidate['url']) as $catalogUrl) {
+                try {
+                    $auto = new AutoNovel($catalogUrl);
+                    $found = $auto->findByUrl($catalogUrl);
+                } catch (\Throwable $e) {
+                    echo "  不可用：{$e->getMessage()}" . PHP_EOL;
 
                     continue;
                 }
 
-                echo '  可用！' . PHP_EOL;
-
-                return [
-                    'url' => $found['url'],
-                    'chapters' => $found['chapters'],
-                    'site' => $candidate['title'],
-                ];
+                if ($found !== null) {
+                    break;
+                }
             }
 
-            echo "  未识别出章节目录" . PHP_EOL;
+            if ($found === null || $auto === null) {
+                echo "  未识别出章节目录" . PHP_EOL;
+
+                continue;
+            }
+
+            // 目录能识别不代表正文能读：JS 渲染站点正文是动态的，
+            // 付费试读站只有开头几章完整、后面全是摘要。按全书位置抽样验证。
+            echo '  目录共 ' . count($found['chapters']) . ' 章，抽样验证正文完整性...' . PHP_EOL;
+
+            $profile = $auto->contentProfile($found['chapters']);
+            $detail = [];
+
+            foreach ($profile['rows'] as $row) {
+                $detail[] = $row['title'] . ' ' . $row['chars'] . ' 字';
+            }
+
+            if (!$profile['ok']) {
+                echo '  正文不完整（' . implode('、', $detail) . '），疑似付费试读站，换下一个' . PHP_EOL;
+
+                continue;
+            }
+
+            echo '  可用！抽样：' . implode('、', $detail) . PHP_EOL;
+
+            return [
+                'url' => $found['url'],
+                'chapters' => $found['chapters'],
+                'site' => $candidate['title'],
+            ];
         }
 
         return null;
+    }
+
+    /**
+     * 候选 URL 及它的"上一级"地址。
+     *
+     * 搜索结果常常直接指向某一章（/txt/75245/14153312.html），
+     * 而目录在上一级（/txt/75245/），识别失败时退回上一级再试。
+     *
+     * @return array<int, string>
+     */
+    private static function catalogCandidates(string $url): array
+    {
+        $urls = [$url];
+        $parts = parse_url($url);
+
+        if (!isset($parts['scheme'], $parts['host'])) {
+            return $urls;
+        }
+
+        $path = $parts['path'] ?? '/';
+        $parent = preg_replace('#/[^/]+$#', '/', rtrim($path, '/'));
+
+        if ($parent === null || $parent === '' || $parent === $path) {
+            return $urls;
+        }
+
+        $base = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        $parentUrl = $base . $parent;
+
+        if ($parentUrl !== $url) {
+            $urls[] = $parentUrl;
+        }
+
+        return $urls;
     }
 
     /**

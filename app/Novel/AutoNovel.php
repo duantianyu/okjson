@@ -148,6 +148,8 @@ class AutoNovel extends DownloadNovel
     /**
      * 下载已识别的章节列表（应用 start/end，防止重复）。
      *
+     * 进度行格式：`12/1385  第十二章 标题  3188 字`，供前端解析章节数与当前章节名。
+     *
      * @param array<int, array{url: string, title: string}> $chapters
      */
     public function getChapters(array $chapters): void
@@ -175,9 +177,16 @@ class AutoNovel extends DownloadNovel
                 continue;
             }
 
-            $this->parseAutoChapter($chapter);
+            $stat = $this->parseAutoChapter($chapter);
+            $chars = (int) ($stat['chars'] ?? 0);
 
-            echo "{$index}/{$total} ok", PHP_EOL;
+            echo $index . '/' . $total . '  ' . $chapter['title'] . '  ' . $chars . ' 字';
+
+            if ($chars > 0 && $chars < 400) {
+                echo '（偏短，可能未抓全）';
+            }
+
+            echo PHP_EOL;
             flush();
         }
     }
@@ -185,8 +194,10 @@ class AutoNovel extends DownloadNovel
     /**
      * 自动识别单章：标题 + 正文（自动跟随内容分页），写入文件。
      * 站点经常掐断连接返回半截页面，抓取失败会自动重试几次。
+     *
+     * @return array{chars: int}|array{}
      */
-    protected function parseAutoChapter(array $chapter): void
+    protected function parseAutoChapter(array $chapter): array
     {
         $maxAttempts = 3;
         $visited = [];
@@ -269,44 +280,71 @@ class AutoNovel extends DownloadNovel
         }
 
         if ($texts === []) {
-            return;
+            return [];
         }
 
         $text = implode(PHP_EOL, $texts);
 
         $this->write(trim((string) $title) . PHP_EOL . trim($text) . PHP_EOL);
+
+        return ['chars' => (int) preg_match_all('/[\x{4e00}-\x{9fff}]/u', $text)];
     }
 
     /**
-     * 验证章节正文能否自动识别（探测站点时用，JS 渲染的站点会返回 false）。
+     * 抽样检查正文完整性（探测站点时用）。
+     *
+     * 只查开头两章不够：付费试读站前几章是完整的、后面只剩一百多字摘要，
+     * 会误判成"可用"。这里按全书位置抽 4 章，要求大部分章节都有足量正文。
      *
      * @param array<int, array{url: string, title: string}> $chapters
+     * @return array{ok: bool, rows: array<int, array{title: string, chars: int}>}
      */
-    public function canReadChapters(array $chapters, int $checkCount = 2): bool
+    public function contentProfile(array $chapters): array
     {
-        foreach (array_slice($chapters, 0, $checkCount) as $chapter) {
+        $total = count($chapters);
+
+        if ($total === 0) {
+            return ['ok' => false, 'rows' => []];
+        }
+
+        $picks = [];
+
+        foreach ([0.0, 0.25, 0.55, 0.85] as $ratio) {
+            $picks[] = min($total - 1, (int) floor($ratio * $total));
+        }
+
+        $rows = [];
+
+        foreach (array_values(array_unique($picks)) as $index) {
+            $chapter = $chapters[$index];
+
             try {
                 $document = $this->fetchDocument($chapter['url']);
             } catch (RuntimeException) {
+                $rows[] = ['title' => $chapter['title'], 'chars' => 0];
+
                 continue;
             }
 
             $node = Detector::detectContent($document);
+            $text = $node === null ? '' : Detector::extractText($node);
+            $chars = (int) preg_match_all('/[\x{4e00}-\x{9fff}]/u', $text);
 
-            if ($node === null) {
-                continue;
-            }
+            $rows[] = ['title' => $chapter['title'], 'chars' => $chars];
+        }
 
-            // 页头简介也能"识别"出来，要求足够长的中文正文才算真能读
-            $text = Detector::extractText($node);
-            $chineseCount = preg_match_all('/[\x{4e00}-\x{9fff}]/u', $text) ?: 0;
+        $enough = 0;
 
-            if ($chineseCount >= 200) {
-                return true;
+        foreach ($rows as $row) {
+            if ($row['chars'] >= 500) {
+                $enough++;
             }
         }
 
-        return false;
+        return [
+            'ok'    => $enough >= (int) ceil(count($rows) * 0.75),
+            'rows'  => $rows,
+        ];
     }
 
     /**
@@ -330,20 +368,45 @@ class AutoNovel extends DownloadNovel
         return new Document($html);
     }
 
-    /** 正文文本清理：页码标记、全角缩进、多余空行 */
+    /** 正文文本清理：页码标记、站点广告、全角缩进、多余空行 */
     protected function cleanContentText(string $text): string
     {
         $text = str_replace('　　', PHP_EOL, $text);
         $text = preg_replace('/\s*第\s*[(（]\s*\d+\s*\/\s*\d+\s*[)）]\s*页\s*/u', '', $text) ?? $text;
+
+        // 抓下来的正文里常混着站点导航/推广残留（单独一行的网址、"最新网址：xxx"、
+        // "请记住本书首发域名"之类），按行剔除，避免污染正文
+        $lines = preg_split('/\R/u', $text) ?: [];
+        $kept = [];
+
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+
+            if ($trimmed !== '') {
+                if (preg_match('#^https?://\S+$#i', $trimmed)) {
+                    continue;
+                }
+
+                if (mb_strlen($trimmed) <= 60
+                    && preg_match('/(最新网址|首发域名|阅读网址|手机阅读|请收藏|加入书签|投推荐票|求月票|更新最快|笔趣阁|书趣阁|小说网|www\.|wap\.)/u', $trimmed)
+                ) {
+                    continue;
+                }
+            }
+
+            $kept[] = $line;
+        }
+
+        $text = implode(PHP_EOL, $kept);
         $text = preg_replace("/(\r\n|\r|\n){3,}/u", PHP_EOL . PHP_EOL, $text) ?? $text;
         $text = preg_replace('/[ \t]+/u', ' ', $text) ?? $text;
 
         return trim($text);
     }
 
-    /** 从「第12章 xxx」样式的标题里取章节号 */
+    /** 从「第12章 / 第一一零节」样式的标题里取章节号（支持中文数字） */
     protected function chapterNumber(string $title): ?int
     {
-        return preg_match('/第\s*(\d{1,5})\s*[章节回卷]/u', $title, $m) ? (int) $m[1] : null;
+        return Detector::chapterNumber($title);
     }
 }

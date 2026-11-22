@@ -14,10 +14,10 @@
     .novel-log {
         max-height: 420px;
         overflow: auto;
-        background: #1e1e1e;
-        color: #d4d4d4;
-        border: 1px solid #333;
-        border-radius: 4px;
+        background: #f7f7f7;
+        color: #444;
+        border: 1px solid #e3e3e3;
+        border-radius: 3px;
         font-family: Menlo, Monaco, Consolas, "Courier New", monospace;
         font-size: 12px;
         line-height: 1.7;
@@ -25,6 +25,10 @@
         white-space: pre-wrap;
         word-break: break-all;
         margin-bottom: 12px;
+    }
+
+    .novel-meta .novel-chapter {
+        color: #444;
     }
 </style>
 @stop
@@ -56,6 +60,9 @@
                 <span class="label label-default">智能搜索</span>
                 <span class="text-muted novel-meta"></span>
             </p>
+            <p class="novel-current text-muted" style="display:none;margin-bottom:8px;">
+                正在抓取：<span class="novel-chapter"></span>
+            </p>
             <div class="progress" style="display:none;margin-bottom:10px;">
                 <div class="progress-bar progress-bar-striped active" role="progressbar" style="width:0%;min-width:2em;">0%</div>
             </div>
@@ -84,7 +91,9 @@
         $bar = $('.progress'),
         $barInner = $('.progress-bar'),
         $dl = $('.novel-download'),
-        $size = $('.novel-size');
+        $size = $('.novel-size'),
+        $current = $('.novel-current'),
+        $chapter = $('.novel-chapter');
 
     var job = null,
         offset = 0,
@@ -128,7 +137,7 @@
         var percent = Math.min(100, Math.round(done / total * 100));
 
         $bar.show();
-        $barInner.css('width', percent + '%').text(percent + '%（' + done + '/' + total + ' 章）');
+        $barInner.css('width', percent + '%').text(percent + '%（' + done + '/' + total + '）');
     }
 
     function updateMeta(data){
@@ -178,16 +187,18 @@
         stopPolling();
         forgetJob();
         $bar.hide();
+        $current.hide();
         $btn.prop('disabled', false);
         $dl.attr('href', data.download).text('下载 ' + (data.filename || '小说.txt')).show();
         $size.text(formatSize(data.size));
-        showMsg('success', '抓取完成，点击下方按钮下载');
+        showMsg('success', '抓取完成' + (total ? '，共 ' + total + ' 章' : '') + '，点击下方按钮下载');
     }
 
     function fail(message){
         stopPolling();
         forgetJob();
         $bar.hide();
+        $current.hide();
         $btn.prop('disabled', false);
         showMsg('danger', message || '抓取失败，请换个书名重试');
     }
@@ -220,6 +231,11 @@
 
                 updateBar();
                 updateMeta(data);
+
+                if (data.chapter) {
+                    $chapter.text(data.chapter);
+                    $current.show();
+                }
 
                 if (data.status === 'done') {
                     finish(data);
@@ -264,6 +280,8 @@
         $size.text('');
         $log.empty();
         $bar.hide().find('.progress-bar').css('width', '0%').text('0%');
+        $current.hide();
+        $chapter.text('');
         $msg.removeClass('alert-danger alert-info alert-success').addClass('alert-info').text('正在搜索可用站点，请稍候...').show();
 
         $.post('/novel/search', {

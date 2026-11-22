@@ -55,26 +55,34 @@ class NovelTest extends TestCase
     {
         $job = $this->makeJob(
             ['status' => 'running', 'name' => '测试小说', 'site' => '示例站', 'total' => 100],
-            "开始搜索：测试小说\n探测 [360] https://example.com/book\n1/100 ok\n2/100 ok\n"
+            "开始搜索：测试小说\n探测 [360] https://example.com/book\n"
+            . "1/100  第一章 开始  3188 字\n2/100  第二章 继续  2960 字\n"
         );
 
         $first = $this->getJson('/novel/progress?job=' . $job . '&offset=0')->assertOk();
 
         $first->assertJson([
-            'status' => 'running',
-            'name'   => '测试小说',
-            'site'   => '示例站',
-            'total'  => 100,
-            'done'   => 2,
-            'offset' => 4,
+            'status'  => 'running',
+            'name'    => '测试小说',
+            'site'    => '示例站',
+            'total'   => 100,
+            'done'    => 2,
+            'chapter' => '第二章 继续',
+            'offset'  => 4,
         ]);
 
         $this->assertCount(4, $first->json('lines'));
+
+        // 不能把服务器上的绝对路径返回给前端
+        $this->assertArrayNotHasKey('file', $first->json());
+        $this->assertStringNotContainsString(storage_path(), json_encode($first->json(), JSON_UNESCAPED_UNICODE));
 
         $second = $this->getJson('/novel/progress?job=' . $job . '&offset=4')->assertOk();
 
         $this->assertCount(0, $second->json('lines'));
         $this->assertSame(4, $second->json('offset'));
+        // 没有新日志时也要能带回当前章节
+        $this->assertSame('第二章 继续', $second->json('chapter'));
     }
 
     public function test_finished_job_offers_download(): void

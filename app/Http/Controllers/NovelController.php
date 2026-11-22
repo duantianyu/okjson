@@ -94,6 +94,7 @@ class NovelController extends Controller
         $log = $this->jobDir($job) . '/progress.log';
 
         $lines = [];
+        $all = [];
 
         if (is_file($log)) {
             $all = file($log, FILE_IGNORE_NEW_LINES) ?: [];
@@ -112,17 +113,18 @@ class NovelController extends Controller
             $this->writeStatus($job, $status);
         }
 
-        [$done, $total] = $this->parseProgress($lines, $status);
+        [$done, $total, $chapter] = $this->parseProgress($all, $status);
 
         $payload = [
-            'status' => $status['status'] ?? 'running',
-            'name'   => $status['name'] ?? '',
-            'site'   => $status['site'] ?? '',
-            'lines'  => $lines,
-            'offset' => $offset,
-            'done'   => $done,
-            'total'  => $total,
-            'size'   => $status['size'] ?? 0,
+            'status'  => $status['status'] ?? 'running',
+            'name'    => $status['name'] ?? '',
+            'site'    => $status['site'] ?? '',
+            'lines'   => $lines,
+            'offset'  => $offset,
+            'done'    => $done,
+            'total'   => $total,
+            'chapter' => $chapter,
+            'size'    => $status['size'] ?? 0,
         ];
 
         if ($payload['status'] === 'done') {
@@ -243,23 +245,28 @@ class NovelController extends Controller
     }
 
     /**
-     * 从「12/1385 ok」这类进度行里取最新章节数
+     * 从「12/1385  第十二章 标题  3188 字」进度行里取章节数、总数与当前章节名
      *
-     * @return array{0: int, 1: int}
+     * @return array{0: int, 1: int, 2: string}
      */
     private function parseProgress(array $lines, array $status): array
     {
         $done = 0;
         $total = (int) ($status['total'] ?? 0);
+        $chapter = '';
 
         foreach ($lines as $line) {
-            if (preg_match('/(\d+)\s*\/\s*(\d+)\s*ok/i', (string) $line, $m)) {
-                $done = (int) $m[1];
-                $total = (int) $m[2];
+            if (!preg_match('/^(\d+)\s*\/\s*(\d+)\s+(.+)$/u', (string) $line, $m)) {
+                continue;
             }
+
+            $done = (int) $m[1];
+            $total = (int) $m[2];
+            // 去掉行尾的字数标注（可能带「偏短」备注）
+            $chapter = trim((string) preg_replace('/\s+\d+\s*字.*$/u', '', $m[3]));
         }
 
-        return [$done, $total];
+        return [$done, $total, $chapter];
     }
 
     /**

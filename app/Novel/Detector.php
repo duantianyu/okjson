@@ -284,6 +284,25 @@ final class Detector
             '四' => 4, '五' => 5, '六' => 6, '七' => 7, '八' => 8, '九' => 9];
         $units = ['十' => 10, '百' => 100, '千' => 1000, '万' => 10000];
 
+        // 没有单位词的是"按位念"的写法（第一一零节 = 110、二零 = 20），要逐位拼接，
+        // 不能像带单位的写法那样按位累加，否则 "一一零" 会被当成 0。
+        if (!preg_match('/[十百千万]/u', $cn)) {
+            $value = '';
+            $length = mb_strlen($cn);
+
+            for ($i = 0; $i < $length; $i++) {
+                $char = mb_substr($cn, $i, 1);
+
+                if (!isset($digits[$char])) {
+                    return null;
+                }
+
+                $value .= (string) $digits[$char];
+            }
+
+            return $value === '' ? null : (int) $value;
+        }
+
         $total = 0;
         $section = 0;   // 当前"万段"内的累计
         $current = 0;
@@ -347,15 +366,20 @@ final class Detector
         }
 
         $values = array_values($numbers);
-        $ascending = true;
+        $ascents = 0;
+        $descents = 0;
 
         for ($i = 1; $i < count($values); $i++) {
-            if ($values[$i] <= $values[$i - 1]) {
-                $ascending = false;
-
-                break;
+            if ($values[$i] > $values[$i - 1]) {
+                $ascents++;
+            } elseif ($values[$i] < $values[$i - 1]) {
+                $descents++;
             }
         }
+
+        // 只有明显"倒序"时才重排（站点把最新章节放前面）。
+        // 分卷、上下篇会出现同号或小范围乱序，一律尊重页面原顺序，避免把正文顺序搅乱。
+        $reversed = $descents > $ascents;
 
         $numbered = [];
         $unnumbered = [];
@@ -369,7 +393,7 @@ final class Detector
             }
         }
 
-        if (!$ascending) {
+        if ($reversed) {
             usort($numbered, static fn (array $a, array $b) => $a['no'] <=> $b['no']);
         }
 

@@ -92,7 +92,7 @@ try {
         throw new RuntimeException('正文没有抓到内容，可能站点结构有变化');
     }
 
-    $say('完成：' . $out);
+    $say('完成：' . basename($out) . '（' . number_format($size / 1024, 0) . ' KB）');
 
     $writeStatus([
         'status' => 'done',
