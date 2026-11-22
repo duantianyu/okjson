@@ -10,6 +10,7 @@ namespace App\Http\Controllers;
 
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Knp\Snappy\Image;
@@ -35,6 +36,7 @@ class ToolsController extends Controller
         'js' => ['tag' => 'script', 'attr' => 'src'],
     ];
     protected $web_files;
+    protected $user_agent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_12_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/59.0.3071.115 Safari/537.36';
     protected $web_log_str = "\r\n\r\n网页模板下载工具\r\n%s\r\n下载网页:%s";
     protected $screen_shot_opt = [
         ['width' => 1440, 'height' => 900],
@@ -269,37 +271,218 @@ Prop3=19,2';
         }
     }
 
-    //获取ip位置信息
+    /**
+     * 获取 ip 位置信息
+     * 传 ip 参数则查询该 ip；不传（或为空）则查询当前访问者的 ip
+     */
     function getLocation(Request $request)
     {
-        $ip = $request->input('ip', '');
+        $input = trim((string) $request->input('ip', ''));
+        $isSelf = $input === '';
+
+        if ($isSelf) {
+            // 取不到公网 ip（本地/内网访问）时，退化为查询本服务器的出口 ip
+            $ip = $this->clientPublicIp($request);
+
+            if ($ip === null) {
+                return response()->json(['status' => 'fail', 'msg' => '无法获取当前 IP，请手动输入 IP 后再查询']);
+            }
+        } else {
+            $ip = $this->normalizeIp($input);
+
+            if ($ip === null) {
+                return response()->json(['status' => 'fail', 'msg' => 'IP 格式不正确，请输入合法的 IPv4 或 IPv6 地址']);
+            }
+        }
+
         try {
             // ip-api.com 在国内网络不可达，改用 api.ip.sb 并映射为原 ip-api 响应格式
-            $res = $this->getContent('https://api.ip.sb/geoip/' . $ip);
-            $data = json_decode((string) $res, true);
+            $data = $this->geoip($ip);
+        } catch (\Throwable $e) {
+            $data = null;
+        }
 
-            if (empty($data) || empty($data['ip'])) {
-                return response()->json(['status' => 'fail', 'msg' => '查询失败，请稍后重试']);
+        if ($data === null) {
+            return response()->json(['status' => 'fail', 'msg' => '查询服务暂时不可用，请稍后重试']);
+        }
+
+        $as = '';
+        if (!empty($data['asn'])) {
+            $as = 'AS' . $data['asn'];
+            if (!empty($data['asn_organization'])) {
+                $as .= ' ' . $data['asn_organization'];
+            }
+        }
+
+        return response()->json([
+            'status'      => 'success',
+            'self'        => $isSelf,
+            'country'     => $data['country'] ?? '',
+            'countryCode' => $data['country_code'] ?? '',
+            'regionName'  => $data['region'] ?? '',
+            'city'        => $data['city'] ?? '',
+            'isp'         => $data['isp'] ?? '',
+            'org'         => $data['organization'] ?? '',
+            'as'          => $as,
+            'lat'         => $data['latitude'] ?? '',
+            'lon'         => $data['longitude'] ?? '',
+            'timezone'    => $data['timezone'] ?? '',
+            'query'       => $ip,
+            // 已去空、已排序的展示字段，前端按顺序渲染
+            'fields'      => $this->ipFields($ip, $data),
+        ]);
+    }
+
+    /**
+     * 查询 ip 归属地，成功结果缓存 10 分钟（失败不缓存，避免把临时故障固化）
+     */
+    private function geoip(string $ip): ?array
+    {
+        $key = 'ip_geo:' . sha1($ip);
+        $cached = Cache::get($key);
+
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $response = Http::timeout(8)
+            ->withHeaders([
+                'User-Agent' => $this->user_agent,
+                'Accept'     => 'application/json',
+            ])
+            ->get('https://api.ip.sb/geoip/' . $ip);
+
+        if (!$response->successful()) {
+            return null;
+        }
+
+        $data = $response->json();
+
+        if (!is_array($data) || empty($data['ip'])) {
+            return null;
+        }
+
+        Cache::put($key, $data, now()->addMinutes(10));
+
+        return $data;
+    }
+
+    /**
+     * 当前访问者的公网 ip；本地/内网访问时取服务器出口 ip
+     */
+    private function clientPublicIp(Request $request): ?string
+    {
+        $ip = $request->ip();
+
+        if (is_string($ip) && $this->isPublicIp($ip)) {
+            return $ip;
+        }
+
+        return $this->serverPublicIp();
+    }
+
+    /**
+     * 服务器出口公网 ip（ip.sb 返回纯文本）
+     */
+    private function serverPublicIp(): ?string
+    {
+        try {
+            $response = Http::timeout(6)
+                ->withHeaders([
+                    'User-Agent' => $this->user_agent,
+                    'Accept'     => 'text/plain',
+                ])
+                ->get('https://api.ip.sb/ip');
+
+            if (!$response->successful()) {
+                return null;
             }
 
-            return response()->json([
-                'status'      => 'success',
-                'country'     => $data['country'] ?? '',
-                'countryCode' => $data['country_code'] ?? '',
-                'regionName'  => $data['region'] ?? '',
-                'city'        => $data['city'] ?? '',
-                'isp'         => $data['isp'] ?? '',
-                'org'         => $data['organization'] ?? '',
-                'as'          => isset($data['asn']) ? ('AS' . $data['asn'] . (isset($data['asn_organization']) ? ' ' . $data['asn_organization'] : '')) : '',
-                'lat'         => $data['latitude'] ?? '',
-                'lon'         => $data['longitude'] ?? '',
-                'timezone'    => $data['timezone'] ?? '',
-                'query'       => $data['ip'],
-            ]);
+            $parts = preg_split('/\s+/', trim($response->body()));
+            $ip = $parts[0] ?? '';
 
+            return $this->isPublicIp($ip) ? $ip : null;
         } catch (\Throwable $e) {
-            return response()->json(['status' => 'fail', 'msg' => '发生错误，请刷新页面重试']);
+            return null;
         }
+    }
+
+    /**
+     * 校验并规范化 ip（去掉手输时可能带上的方括号/空格）
+     */
+    private function normalizeIp(string $input): ?string
+    {
+        $ip = trim($input, " \t\n\r\0\x0B[]");
+
+        if ($ip === '' || filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+
+        return $ip;
+    }
+
+    /**
+     * 是否公网 ip（排除内网、保留地址）
+     */
+    private function isPublicIp(string $ip): bool
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return false;
+        }
+
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+    }
+
+    /**
+     * 组装展示用字段（空值不展示，固定顺序）
+     */
+    private function ipFields(string $ip, array $data): array
+    {
+        $country = trim((string) ($data['country'] ?? ''));
+        $countryCode = trim((string) ($data['country_code'] ?? ''));
+
+        if ($countryCode !== '' && $country !== '' && stripos($country, $countryCode) === false) {
+            $country .= ' (' . $countryCode . ')';
+        } elseif ($country === '') {
+            $country = $countryCode;
+        }
+
+        $lat = $data['latitude'] ?? null;
+        $lon = $data['longitude'] ?? null;
+        $coords = ($lat === null || $lon === null) ? '' : $lat . ', ' . $lon;
+
+        $as = '';
+        if (!empty($data['asn'])) {
+            $as = 'AS' . $data['asn'];
+            if (!empty($data['asn_organization'])) {
+                $as .= ' ' . $data['asn_organization'];
+            }
+        }
+
+        $rows = [
+            'IP 地址'   => $ip,
+            'IP 版本'   => str_contains($ip, ':') ? 'IPv6' : 'IPv4',
+            '国家/地区' => $country,
+            '省/州'     => $data['region'] ?? '',
+            '城市'      => $data['city'] ?? '',
+            '运营商'    => $data['isp'] ?? '',
+            '所属机构'  => $data['organization'] ?? '',
+            'ASN'       => $as,
+            '经纬度'    => $coords,
+            '时区'      => $data['timezone'] ?? '',
+        ];
+
+        $fields = [];
+
+        foreach ($rows as $label => $value) {
+            $value = trim((string) $value);
+
+            if ($value !== '') {
+                $fields[] = ['label' => $label, 'value' => $value];
+            }
+        }
+
+        return $fields;
     }
 
     /**
