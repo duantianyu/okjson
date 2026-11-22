@@ -1,4 +1,12 @@
 # okjson [https://okjson.608558.com](https://okjson.608558.com)
+
+## 技术栈
+
+Laravel 13 + PHP 8.2~8.5。
+
+前端为**纯静态资源**：所有 CSS/JS 直接放在 `public/css`、`public/js` 并由视图用 `asset()`
+引用，**没有 npm 构建步骤**（不需要 `npm install` / `npm run build`）。修改样式或脚本时
+直接编辑 `public/` 下的文件即可。Bootstrap 3 + jQuery 为 2013~2017 年技术栈，仅作现状记录。
 ### JSON相关:
 JSON格式化校验, Poster, JSON在线视图, JSON格式化高亮
 ### HTML相关:
