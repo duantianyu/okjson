@@ -353,13 +353,14 @@
         }).fail(function(xhr){
             $btn.prop('disabled', false);
 
+            var body = xhr.responseJSON || {};
+
             if (xhr.status === 419) {
                 showMsg('danger', '页面已过期，请刷新后重试');
-            } else if (xhr.status === 422) {
-                var body = xhr.responseJSON || {};
-                showMsg('danger', body.msg || '参数不正确');
+            } else if (xhr.status === 422 || xhr.status === 500) {
+                showMsg('danger', body.msg || (xhr.status === 500 ? '服务器内部错误，请联系管理员' : '参数不正确'));
             } else {
-                showMsg('danger', '网络异常，请稍后重试');
+                showMsg('danger', '网络异常，请稍后重试（HTTP ' + xhr.status + '）');
             }
         });
     }
