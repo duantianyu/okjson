@@ -41,6 +41,33 @@ class NovelDetectorTest extends TestCase
         $this->assertNull(Detector::chapterNumber('序章 雪夜'));
     }
 
+    #[DataProvider('punctuatedTitles')]
+    public function test_titles_with_punctuation_and_spaces_are_recognized(string $title): void
+    {
+        $this->assertTrue(Detector::looksLikeChapter($title), $title);
+    }
+
+    public static function punctuatedTitles(): array
+    {
+        return [
+            ['第1010章 结束了吗？'],
+            ['第1008章 两难之境！'],
+            ['第906章 支援，'],
+            ['第41章 聚阴，凝魂'],
+            ['第120章 不看了，走了'],
+            ['第999章 双方的准备。'],
+            ['番外 不见星空'],
+            ['番外 请老祖宗出棺'],
+        ];
+    }
+
+    public function test_plain_navigation_links_are_not_chapters(): void
+    {
+        $this->assertFalse(Detector::looksLikeChapter('首页'));
+        $this->assertFalse(Detector::looksLikeChapter('从枯木开始打造寰宇第一仙族最新章节'));
+        $this->assertFalse(Detector::looksLikeChapter('笔趣阁www.blqiuge.cc'));
+    }
+
     public function test_ascending_chapter_order_is_kept(): void
     {
         $chapters = [
