@@ -193,6 +193,30 @@ class NovelTest extends TestCase
         $this->assertNull(collect($response->json('recent'))->firstWhere('job', $job));
     }
 
+    public function test_delete_job_removes_task_and_its_file(): void
+    {
+        $job = $this->makeJob(
+            ['status' => 'running', 'name' => '待删除', 'total' => 10, 'started_at' => time()],
+            "1/10  第一章  1000 字\n"
+        );
+        $dir = storage_path('app/novel/' . $job);
+        File::put($dir . '/待删除.txt', "正文\n");
+
+        $this->deleteJson('/novel/tasks/' . $job)->assertOk()->assertJson(['status' => 'ok']);
+
+        $this->assertDirectoryDoesNotExist($dir);
+
+        $response = $this->getJson('/novel/tasks')->assertOk();
+        $this->assertNull(collect($response->json('running'))->firstWhere('job', $job));
+        $this->assertNull(collect($response->json('recent'))->firstWhere('job', $job));
+    }
+
+    public function test_delete_job_rejects_bad_job_id(): void
+    {
+        $this->deleteJson('/novel/tasks/../../etc')->assertStatus(404);
+        $this->deleteJson('/novel/tasks/deadbeefdeadbeef')->assertStatus(404);
+    }
+
     public function test_search_is_rejected_when_five_jobs_running(): void
     {
         for ($i = 0; $i < 5; $i++) {

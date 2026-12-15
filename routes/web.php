@@ -95,6 +95,7 @@ Route::post('/down_page', [ToolsController::class, 'down_page'])->name('down_pag
 Route::post('/ip', [ToolsController::class, 'getLocation'])->name('ip');
 Route::post('/novel/search', [NovelController::class, 'search'])->name('novel.search');
 Route::get('/novel/tasks', [NovelController::class, 'tasks'])->name('novel.tasks');
+Route::delete('/novel/tasks/{job}', [NovelController::class, 'destroy'])->name('novel.destroy');
 Route::get('/novel/progress', [NovelController::class, 'progress'])->name('novel.progress');
 Route::get('/novel/download/{job}', [NovelController::class, 'download'])->name('novel.download');
 Route::post('/verify', [ToolsController::class, 'verify'])->name('verify');

@@ -77,7 +77,7 @@ class NovelController extends Controller
                 '--end=' . $end,
             ]);
 
-            if (!$this->launch($command, $log)) {
+            if (!$this->launch($command, $log, $dir . '/pid')) {
                 $this->writeStatus($job, ['status' => 'failed', 'name' => $name, 'message' => '服务器无法启动后台任务（exec/proc_open 被禁用）']);
 
                 return response()->json(['status' => 'fail', 'msg' => '服务器无法启动后台任务，请联系管理员'], 500);
@@ -103,6 +103,21 @@ class NovelController extends Controller
             'running' => $this->runningJobs(),
             'recent'  => $this->recentJobs(),
         ]);
+    }
+
+    /**
+     * 删除一个任务（含进行中的任务：先尝试终止后台进程，再删目录）
+     */
+    public function destroy(string $job)
+    {
+        if (!$this->validJob($job) || !is_dir($this->jobDir($job))) {
+            return response()->json(['status' => 'fail', 'msg' => '任务不存在或已过期'], 404);
+        }
+
+        $this->stopProcess($job);
+        File::deleteDirectory($this->jobDir($job));
+
+        return response()->json(['status' => 'ok']);
     }
 
     /**
@@ -430,10 +445,12 @@ class NovelController extends Controller
      * 注意：不能用 exec()——它会等 shell 和后台子进程全部结束，请求会挂住十几分钟。
      * proc_open + 文件描述符只等外层 shell 退出（命令已 & 到后台），立刻返回。
      */
-    private function launch(string $command, string $log): bool
+    private function launch(string $command, string $log, string $pidFile): bool
     {
-        $full = 'cd ' . escapeshellarg(base_path()) . ' && nohup ' . $command
-            . ' >> ' . escapeshellarg($log) . ' 2>&1 < /dev/null &';
+        // exec 让后台子 shell 直接变成 php 进程，$! 才是抓取进程的真实 pid，
+        // 删除任务时才能按 pid 停掉它，避免目录删了进程还在写文件。
+        $full = 'cd ' . escapeshellarg(base_path()) . ' && exec nohup ' . $command
+            . ' >> ' . escapeshellarg($log) . ' 2>&1 < /dev/null & echo $! > ' . escapeshellarg($pidFile);
 
         if (function_exists('proc_open')) {
             $process = @proc_open(
@@ -456,6 +473,35 @@ class NovelController extends Controller
         }
 
         return false;
+    }
+
+    /**
+     * 终止抓取进程：优先用 posix，必要时退回 kill 命令
+     */
+    private function stopProcess(string $job): void
+    {
+        $pidFile = $this->jobDir($job) . '/pid';
+
+        if (!is_file($pidFile)) {
+            return;
+        }
+
+        $pid = (int) trim((string) file_get_contents($pidFile));
+        @unlink($pidFile);
+
+        if ($pid <= 1) {
+            return;
+        }
+
+        if (function_exists('posix_kill')) {
+            @posix_kill($pid, 15); // SIGTERM
+
+            return;
+        }
+
+        if (function_exists('exec')) {
+            @exec('kill -TERM ' . $pid . ' 2>/dev/null');
+        }
     }
 
     private function phpBinary(): string
