@@ -10,6 +10,52 @@ IP查询工具 - 在线JSON校验格式化工具(OK JSON)
 @stop
 
 @section('head_css')
+<style>
+    .ip-form {
+        max-width: 720px;
+    }
+
+    @media (max-width: 480px) {
+        .ip-form .input-group {
+            display: block;
+        }
+
+        .ip-form .input-group-addon,
+        .ip-form .input-group-btn {
+            display: block;
+            width: 100%;
+            float: none;
+        }
+
+        .ip-form .input-group-addon {
+            text-align: left;
+            border-right: 1px solid #ccc;
+            border-bottom: 0;
+            border-radius: 3px 3px 0 0;
+        }
+
+        .ip-form .input-group .form-control {
+            width: 100%;
+            float: none;
+            border-left: 1px solid #ccc;
+            border-radius: 0;
+        }
+
+        .ip-form .input-group-btn {
+            padding-top: 8px;
+            white-space: normal;
+        }
+
+        .ip-form .input-group-btn .btn {
+            display: block;
+            width: 100%;
+        }
+
+        .ip-form .input-group-btn .btn + .btn {
+            margin-top: 6px;
+        }
+    }
+</style>
 @stop
 
 
@@ -25,13 +71,15 @@ IP查询工具 - 在线JSON校验格式化工具(OK JSON)
         <div class="alert alert-info" role="alert">
             <p>搜索 IP 地址的地理位置；输入框留空（或点「查询本机 IP」）则显示你当前使用的 IP，并同时检测本机的 IPv4 / IPv6 地址。</p>
         </div>
-        <div class="form-group input-group">
-            <span class="input-group-addon">IP</span>
-            <input type="text" id="ip" name="ip" class="form-control from" style="max-width:450px;" value="" placeholder="留空查询当前 IP，如 8.8.8.8 或 2408:8207::1" autocomplete="off">
-            &nbsp;&nbsp;&nbsp;&nbsp;
-            <button type="submit" class="btn btn-primary format query">查询</button>
-            &nbsp;&nbsp;
-            <button type="button" class="btn btn-default query-self">查询本机 IP</button>
+        <div class="form-group ip-form">
+            <div class="input-group">
+                <span class="input-group-addon">IP</span>
+                <input type="text" id="ip" name="ip" class="form-control from" value="" placeholder="留空查询当前 IP，如 8.8.8.8 或 2408:8207::1" autocomplete="off">
+                <span class="input-group-btn">
+                    <button type="submit" class="btn btn-primary format query">查询</button>
+                    <button type="button" class="btn btn-default query-self">查询本机 IP</button>
+                </span>
+            </div>
         </div>
 
         <div class="alert msg" role="alert">

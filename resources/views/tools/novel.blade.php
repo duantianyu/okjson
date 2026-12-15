@@ -30,6 +30,47 @@
     .novel-meta .novel-chapter {
         color: #444;
     }
+
+    .novel-form {
+        max-width: 620px;
+    }
+
+    @media (max-width: 480px) {
+        .novel-form .input-group {
+            display: block;
+        }
+
+        .novel-form .input-group-addon,
+        .novel-form .input-group-btn {
+            display: block;
+            width: 100%;
+            float: none;
+        }
+
+        .novel-form .input-group-addon {
+            text-align: left;
+            border-right: 1px solid #ccc;
+            border-bottom: 0;
+            border-radius: 3px 3px 0 0;
+        }
+
+        .novel-form .input-group .form-control {
+            width: 100%;
+            float: none;
+            border-left: 1px solid #ccc;
+            border-radius: 0;
+        }
+
+        .novel-form .input-group-btn {
+            padding-top: 8px;
+            white-space: normal;
+        }
+
+        .novel-form .input-group-btn .btn {
+            display: block;
+            width: 100%;
+        }
+    }
 </style>
 @stop
 
@@ -45,11 +86,14 @@
         <div class="alert alert-info" role="alert">
             <p>输入小说名称，自动搜索可用站点、识别章节目录并抓取正文，完成后生成「小说名称.txt」。整本抓取可能需要几分钟，可以留在本页看进度，关掉页面也不会中断后台任务。</p>
         </div>
-        <div class="form-group input-group">
-            <span class="input-group-addon">书名</span>
-            <input type="text" id="novel_name" name="name" class="form-control from" style="max-width:450px;" value="" placeholder="如：诡秘之主" autocomplete="off">
-            &nbsp;&nbsp;&nbsp;&nbsp;
-            <button type="button" class="btn btn-primary novel-search">搜索并下载</button>
+        <div class="form-group novel-form">
+            <div class="input-group">
+                <span class="input-group-addon">书名</span>
+                <input type="text" id="novel_name" name="name" class="form-control" value="" placeholder="如：诡秘之主" autocomplete="off">
+                <span class="input-group-btn">
+                    <button type="button" class="btn btn-primary novel-search">搜索并下载</button>
+                </span>
+            </div>
         </div>
 
         <div class="alert msg" role="alert">
