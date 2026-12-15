@@ -55,6 +55,28 @@ class NovelDetectorTest extends TestCase
         );
     }
 
+    public function test_latest_chapter_block_is_moved_to_end(): void
+    {
+        $titles = ['第1010章 结束', '第1009章 五脏升天', '第1008章 两难之境'];
+
+        for ($i = 1; $i <= 25; $i++) {
+            $titles[] = '第' . $i . '章 正文' . $i;
+        }
+
+        $chapters = [];
+
+        foreach ($titles as $i => $title) {
+            $chapters[] = ['url' => 'u' . $i, 'title' => $title];
+        }
+
+        $ordered = Detector::orderChapters($chapters);
+        $result = array_column($ordered, 'title');
+
+        $this->assertSame('第1章 正文1', $result[0]);
+        $this->assertSame('第25章 正文25', $result[24]);
+        $this->assertSame(['第1009章 五脏升天', '第1010章 结束'], array_slice($result, -2));
+    }
+
     public function test_descending_chapter_order_is_fixed(): void
     {
         $chapters = [

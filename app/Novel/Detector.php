@@ -342,6 +342,100 @@ final class Detector
     }
 
     /**
+     * 去掉目录开头倒序的"最新章节"区块（如 1009、1008…1、2、3…）。
+     *
+     * @param array<int, array{url: string, title: string}> $chapters
+     * @return array<int, array{url: string, title: string}>
+     */
+    private static function stripLatestBlock(array $chapters): array
+    {
+        $numbers = [];
+
+        foreach ($chapters as $index => $chapter) {
+            $no = self::chapterNumber($chapter['title']);
+
+            if ($no !== null) {
+                $numbers[$index] = $no;
+            }
+        }
+
+        if (count($numbers) < 20) {
+            return $chapters;
+        }
+
+        $indexes = array_keys($numbers);
+        $cut = null;
+
+        for ($k = 1; $k < count($indexes); $k++) {
+            $prev = $numbers[$indexes[$k - 1]];
+            $current = $numbers[$indexes[$k]];
+
+            // 从大章号突然回到 1~5，且后面基本是升序，说明前面是"最新章节"区块
+            if ($current <= 5 && $current < $prev - 50 && count($indexes) - $k >= 10) {
+                $ascents = 0;
+                $descents = 0;
+
+                for ($j = $k + 1; $j < count($indexes); $j++) {
+                    if ($numbers[$indexes[$j]] > $numbers[$indexes[$j - 1]]) {
+                        $ascents++;
+                    } elseif ($numbers[$indexes[$j]] < $numbers[$indexes[$j - 1]]) {
+                        $descents++;
+                    }
+                }
+
+                if ($ascents > $descents * 2) {
+                    $cut = $indexes[$k];
+                }
+
+                break;
+            }
+        }
+
+        if ($cut === null) {
+            return $chapters;
+        }
+
+        $prefixNumbered = [];
+        $prefixUnnumbered = [];
+        $rest = [];
+
+        foreach ($chapters as $index => $chapter) {
+            if ($index >= $cut) {
+                $rest[] = $chapter;
+            } elseif (isset($numbers[$index])) {
+                $prefixNumbered[$numbers[$index]] = $chapter;
+            } else {
+                $prefixUnnumbered[] = $chapter;
+            }
+        }
+
+        // "最新章节"里的后续章节（主目录可能还没收录）不能丢，去重后接到末尾
+        $seenUrls = [];
+        $seenNumbers = [];
+
+        foreach ($rest as $chapter) {
+            $seenUrls[$chapter['url']] = true;
+            $no = self::chapterNumber($chapter['title']);
+
+            if ($no !== null) {
+                $seenNumbers[$no] = true;
+            }
+        }
+
+        ksort($prefixNumbered);
+
+        foreach ($prefixNumbered as $no => $chapter) {
+            if (isset($seenUrls[$chapter['url']]) || isset($seenNumbers[$no])) {
+                continue;
+            }
+
+            $rest[] = $chapter;
+        }
+
+        return array_merge($rest, $prefixUnnumbered);
+    }
+
+    /**
      * 把章节列表归一化：多数章节带编号时，去掉插在中间的无编号项（如置顶的"后记"），
      * 编号乱序时按编号重排。无编号项移到末尾。
      *
@@ -350,6 +444,10 @@ final class Detector
      */
     public static function orderChapters(array $chapters): array
     {
+        // 很多站点把"最新章节"倒序放在目录最前面（1009、1008…，接着才是 1、2、3…）。
+        // 先把这段去掉，否则按整体升降序判断会把正文顺序弄错。
+        $chapters = self::stripLatestBlock($chapters);
+
         $numbers = [];
 
         foreach ($chapters as $index => $chapter) {

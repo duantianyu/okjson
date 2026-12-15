@@ -17,6 +17,8 @@ final class NovelFinder
      * 搜索源，可按需增删。result 为结果标题链接的 CSS 选择器。
      */
     public static array $providers = [
+        // Bing 用裸书名效果好；带"笔趣阁/全文阅读"等词反而会退化成单字词典结果
+        ['name' => 'bing', 'url' => 'https://cn.bing.com/search?q={q}', 'result' => 'li.b_algo h2 a', 'queries' => ['{name}']],
         ['name' => 'sogou', 'url' => 'https://www.sogou.com/web?query={q}', 'result' => 'h3 a[href]'],
         ['name' => '360', 'url' => 'https://www.so.com/s?q={q}', 'result' => 'h3 a[href]'],
     ];
@@ -34,7 +36,7 @@ final class NovelFinder
         'wenku.baidu.com', 'tieba.baidu.com', 'zhidao.baidu.com', 'weibo.com', 'weixin.qq.com',
         'v.qq.com', 'bilibili.com', 'iqiyi.com', 'youku.com', 'douyu.com',
         'qidian.com', 'zongheng.com', '17k.com', 'jjwxc.net', 'ciweimao.com',
-        'book.qq.com', 'chuangshi.qq.com', 'xs8.cn',
+        'book.qq.com', 'chuangshi.qq.com', 'xs8.cn', 'i.360.cn', 'roll.sohu.com', 'hongxiu.com',
         'github.com', 'stackoverflow.com', 'csdn.net', 'jianshu.com', 'segmentfault.com',
         'baidu.com/link', 'sogou.com/link', 'so.com/link',
     ];
@@ -55,6 +57,7 @@ final class NovelFinder
     private const BLOCKED_TITLE_WORDS = [
         '电视剧', '大结局', '剧情介绍', '演员表', '播出时间', '动漫',
         '第三季', '第二季', '第四季', '第五季', '同人', '漫画版', '广播剧', '改编版',
+        '反馈', '登录', '烂尾了',
     ];
 
     /**
@@ -79,11 +82,13 @@ final class NovelFinder
         $seenUrls = [];
 
         foreach (self::$providers as $provider) {
-            foreach (self::QUERY_TEMPLATES as $index => $template) {
+            $queries = $provider['queries'] ?? self::QUERY_TEMPLATES;
+
+            foreach ($queries as $index => $template) {
                 $query = str_replace('{name}', '"' . $bookName . '"', $template);
                 $providerUrl = str_replace('{q}', rawurlencode($query), $provider['url']);
 
-                echo '搜索源 ' . $provider['name'] . '（第 ' . ($index + 1) . '/' . count(self::QUERY_TEMPLATES) . ' 组关键词）…';
+                echo '搜索源 ' . $provider['name'] . '（第 ' . ($index + 1) . '/' . count($queries) . ' 组关键词）…';
                 flush();
 
                 try {
@@ -91,7 +96,7 @@ final class NovelFinder
                 } catch (RuntimeException $e) {
                     echo ' 不可用：' . $e->getMessage() . PHP_EOL;
 
-                    break; // 该搜索源整体不可用，换下一个源
+                    continue; // 这一组关键词失败不影响其他关键词
                 }
 
                 echo ' 拿到 ' . count($results) . ' 条结果' . PHP_EOL;
