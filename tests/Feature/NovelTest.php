@@ -148,4 +148,63 @@ class NovelTest extends TestCase
 
         $this->assertSame('failed', $status['status']);
     }
+
+    public function test_tasks_list_shows_running_and_recent_jobs(): void
+    {
+        $running = $this->makeJob(
+            ['status' => 'running', 'name' => '进行中', 'site' => '示例站', 'total' => 100, 'started_at' => time()],
+            "3/100  第三章 测试  2000 字\n"
+        );
+
+        $doneJob = $this->makeJob(['status' => 'running', 'name' => '已download', 'total' => 2]);
+        $file = storage_path('app/novel/' . $doneJob . '/已download.txt');
+        File::put($file, "正文内容\n");
+        File::put(storage_path('app/novel/' . $doneJob . '/status.json'), (string) json_encode([
+            'status' => 'done', 'name' => '已download', 'total' => 2,
+            'file' => $file, 'size' => 9, 'finished_at' => time(),
+        ], JSON_UNESCAPED_UNICODE));
+
+        $response = $this->getJson('/novel/tasks')->assertOk();
+
+        $response->assertJson(['limit' => 5]);
+
+        $runningRows = collect($response->json('running'))->firstWhere('job', $running);
+        $this->assertNotNull($runningRows);
+        $this->assertSame('进行中', $runningRows['name']);
+        $this->assertSame(3, $runningRows['done']);
+        $this->assertSame(100, $runningRows['total']);
+        $this->assertSame('第三章 测试', $runningRows['chapter']);
+
+        $recentRows = collect($response->json('recent'))->firstWhere('job', $doneJob);
+        $this->assertNotNull($recentRows);
+        $this->assertSame('已download', $recentRows['name']);
+        $this->assertSame(route('novel.download', ['job' => $doneJob]), $recentRows['download']);
+
+        // 列表里不能泄露服务器绝对路径
+        $this->assertStringNotContainsString(storage_path(), json_encode($response->json(), JSON_UNESCAPED_UNICODE));
+    }
+
+    public function test_tasks_skips_done_jobs_without_file(): void
+    {
+        $job = $this->makeJob(['status' => 'done', 'name' => '残缺任务', 'file' => '/tmp/not-exists.txt', 'size' => 10]);
+
+        $response = $this->getJson('/novel/tasks')->assertOk();
+
+        $this->assertNull(collect($response->json('recent'))->firstWhere('job', $job));
+    }
+
+    public function test_search_is_rejected_when_five_jobs_running(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $this->makeJob([
+                'status' => 'running', 'name' => '并发任务' . $i,
+                'total' => 10, 'started_at' => time(),
+            ], "1/10  第一章  1000 字\n");
+        }
+
+        $this->postJson('/novel/search', ['name' => '第六本'])
+            ->assertStatus(429)
+            ->assertJson(['status' => 'fail'])
+            ->assertJsonPath('msg', '当前已有 5 个抓取任务正在进行，请等其中一个完成后再搜索');
+    }
 }

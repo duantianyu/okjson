@@ -35,6 +35,45 @@
         max-width: 620px;
     }
 
+    .novel-board {
+        margin-top: 20px;
+        border-top: 1px solid #eee;
+        padding-top: 15px;
+    }
+
+    .novel-board h4 {
+        margin: 0 0 10px;
+        font-size: 15px;
+        color: #555;
+    }
+
+    .novel-board .table {
+        margin-bottom: 6px;
+        background: #fff;
+    }
+
+    .novel-board .table > tbody > tr > td {
+        vertical-align: middle;
+        font-size: 13px;
+    }
+
+    .novel-board .novel-task-name {
+        max-width: 320px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .novel-board .progress {
+        min-width: 90px;
+        margin: 0;
+    }
+
+    .novel-hint {
+        color: #999;
+        font-size: 12px;
+    }
+
     @media (max-width: 480px) {
         .novel-form .input-group {
             display: block;
@@ -117,6 +156,24 @@
             </p>
         </div>
 
+        <div class="novel-board">
+            <div class="novel-running-board" style="display:none;">
+                <h4>进行中的任务 <span class="novel-hint">最多 5 个，点「查看进度」随时回来</span></h4>
+                <table class="table table-condensed table-hover">
+                    <thead><tr><th>书名</th><th>进度</th><th style="width:110px;">操作</th></tr></thead>
+                    <tbody class="novel-running-list"></tbody>
+                </table>
+            </div>
+
+            <div class="novel-recent-board" style="display:none;">
+                <h4>近期已下载 <span class="novel-hint">不用搜索，点书名即可下载</span></h4>
+                <table class="table table-condensed table-hover">
+                    <thead><tr><th>书名</th><th>章节</th><th>大小</th><th>完成时间</th><th style="width:80px;">操作</th></tr></thead>
+                    <tbody class="novel-recent-list"></tbody>
+                </table>
+            </div>
+        </div>
+
     </div>
 </div>
 @stop
@@ -137,13 +194,19 @@
         $dl = $('.novel-download'),
         $size = $('.novel-size'),
         $current = $('.novel-current'),
-        $chapter = $('.novel-chapter');
+        $chapter = $('.novel-chapter'),
+        $runningBoard = $('.novel-running-board'),
+        $runningList = $('.novel-running-list'),
+        $recentBoard = $('.novel-recent-board'),
+        $recentList = $('.novel-recent-list'),
+        $limit = 5;
 
     var job = null,
         offset = 0,
         done = 0,
         total = 0,
         timer = null,
+        boardTimer = null,
         polling = false;
 
     $msg.hide();
@@ -210,6 +273,107 @@
         return Math.max(1, Math.round(bytes / 1024)) + ' KB';
     }
 
+    function formatTime(ts){
+        if (!ts) {
+            return '';
+        }
+
+        var d = new Date(ts * 1000),
+            pad = function(n){ return n < 10 ? '0' + n : '' + n; };
+
+        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+            + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function esc(text){
+        return $('<div>').text(text == null ? '' : text).html();
+    }
+
+    function renderBoards(data){
+        if (!data) {
+            return;
+        }
+
+        $limit = data.limit || 5;
+        $runningList.empty();
+        $recentList.empty();
+
+        $.each(data.running || [], function(_, t){
+            var percent = t.total ? Math.min(100, Math.round(t.done / t.total * 100)) : 0,
+                text = t.total ? percent + '%（' + t.done + '/' + t.total + '）' : '搜索站点中…',
+                $tr = $('<tr>'),
+                $barCell = $('<td>');
+
+            $('<td>').addClass('novel-task-name').text(t.name || '未命名')
+                .append($('<div>').addClass('novel-hint').text(t.chapter || '')).appendTo($tr);
+
+            $('<div>').addClass('progress').append(
+                $('<div>').addClass('progress-bar progress-bar-striped active')
+                    .css('width', (t.total ? percent : 100) + '%').text(text)
+            ).appendTo($barCell);
+            $barCell.appendTo($tr);
+
+            $('<td>').append(
+                $('<button>').addClass('btn btn-xs btn-default novel-view')
+                    .attr('type', 'button').attr('data-job', t.job).text('查看进度')
+            ).appendTo($tr);
+
+            $runningList.append($tr);
+        });
+
+        $.each(data.recent || [], function(_, t){
+            var $tr = $('<tr>');
+
+            $('<td>').addClass('novel-task-name').append(
+                $('<a>').attr('href', t.download).attr('title', t.name || '下载').text(t.name || '未命名')
+            ).appendTo($tr);
+            $('<td>').text(t.total ? t.total + ' 章' : '-').appendTo($tr);
+            $('<td>').text(formatSize(t.size)).appendTo($tr);
+            $('<td>').text(formatTime(t.finished_at)).appendTo($tr);
+            $('<td>').append(
+                $('<a>').addClass('btn btn-xs btn-success').attr('href', t.download).text('下载')
+            ).appendTo($tr);
+
+            $recentList.append($tr);
+        });
+
+        $runningBoard.toggle($runningList.children().length > 0);
+        $recentBoard.toggle($recentList.children().length > 0);
+    }
+
+    function loadBoards(){
+        $.getJSON('/novel/tasks').done(renderBoards).fail(function(){});
+    }
+
+    // 从列表里点「查看进度」：直接切到那个任务，关掉页面也能再找回来
+    $runningList.on('click', '.novel-view', function(){
+        var picked = $(this).attr('data-job');
+
+        if (!picked || picked === job) {
+            return;
+        }
+
+        job = picked;
+        offset = 0;
+        done = 0;
+        total = 0;
+        $box.show();
+        $dl.hide();
+        $size.text('');
+        $log.empty();
+        $bar.hide().find('.progress-bar').css('width', '0%').text('0%');
+        $current.hide();
+        $chapter.text('');
+        $meta.text('正在载入进度…');
+
+        try {
+            window.localStorage.setItem('okjson_novel_job', job);
+        } catch (e) {}
+
+        startPolling();
+        $('html, body').animate({scrollTop: $box.offset().top - 70}, 250);
+    });
+
     function stopPolling(){
         if (timer) {
             clearInterval(timer);
@@ -236,6 +400,7 @@
         $dl.attr('href', data.download).text('下载 ' + (data.filename || '小说.txt')).show();
         $size.text(formatSize(data.size));
         showMsg('success', '抓取完成' + (total ? '，共 ' + total + ' 章' : '') + '，点击下方按钮下载');
+        loadBoards();
     }
 
     function fail(message){
@@ -245,6 +410,7 @@
         $current.hide();
         $btn.prop('disabled', false);
         showMsg('danger', message || '抓取失败，请换个书名重试');
+        loadBoards();
     }
 
     function poll(){
@@ -347,9 +513,10 @@
                 window.localStorage.setItem('okjson_novel_job', job);
             } catch (e) {}
 
-            showMsg('info', data.resumed ? '已有任务在进行中，继续显示它的进度' : '任务已启动，正在搜索可用站点...');
+            showMsg('info', '任务已启动，正在搜索可用站点...(当前 ' + (data.running || 1) + '/' + (data.limit || $limit) + ' 个任务)');
 
             startPolling();
+            loadBoards();
         }).fail(function(xhr){
             $btn.prop('disabled', false);
 
@@ -357,11 +524,13 @@
 
             if (xhr.status === 419) {
                 showMsg('danger', '页面已过期，请刷新后重试');
-            } else if (xhr.status === 422 || xhr.status === 500) {
+            } else if (xhr.status === 422 || xhr.status === 429 || xhr.status === 500) {
                 showMsg('danger', body.msg || (xhr.status === 500 ? '服务器内部错误，请联系管理员' : '参数不正确'));
             } else {
                 showMsg('danger', '网络异常，请稍后重试（HTTP ' + xhr.status + '）');
             }
+
+            loadBoards();
         });
     }
 
@@ -384,6 +553,10 @@
             startPolling();
         }
     } catch (e) {}
+
+    // 任务列表：首次加载 + 每 10 秒刷新（关掉页面后再回来也能看到所有任务）
+    loadBoards();
+    boardTimer = setInterval(loadBoards, 10000);
 })()
 </script>
 @stop
